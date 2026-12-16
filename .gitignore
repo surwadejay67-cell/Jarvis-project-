@@ -1,0 +1,14 @@
+*.iml
+.gradle/
+.idea/
+local.properties
+build/
+**/build/
+.env
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+backend/jarvis-env/
+backend/.venv/
