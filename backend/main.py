@@ -1,14 +1,21 @@
 import os
+import secrets
 import uuid
+from typing import Literal
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="JARVIS API", version="0.1.0")
 
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=12000)
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     conversation_id: str | None = None
+    history: list[Turn] = Field(default_factory=list, max_length=20)
 
 class ChatResponse(BaseModel):
     reply: str
@@ -19,7 +26,12 @@ async def health():
     return {"status": "ok"}
 
 @app.post("/v1/chat", response_model=ChatResponse)
-async def chat(body: ChatRequest):
+async def chat(body: ChatRequest, authorization: str = Header(default="")):
+    client_token = os.getenv("JARVIS_CLIENT_TOKEN")
+    if not client_token:
+        raise HTTPException(503, "Backend password is not configured.")
+    if not secrets.compare_digest(authorization.encode(), f"Bearer {client_token}".encode()):
+        raise HTTPException(401, "Wrong password.")
     api_key = os.getenv("AI_API_KEY")
     model = os.getenv("AI_MODEL")
     base_url = os.getenv("AI_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
@@ -40,6 +52,7 @@ async def chat(body: ChatRequest):
         "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
+            *[turn.model_dump() for turn in body.history],
             {"role": "user", "content": body.message}
         ],
         "temperature": 0.7

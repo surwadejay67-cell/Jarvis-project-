@@ -13,11 +13,13 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
  data class JarvisUiState(
-    val messages: List<ChatMessage> = listOf(ChatMessage(text = "Systems online. How may I assist you?", fromUser = false)),
+    val messages: List<ChatMessage> = listOf(ChatMessage(text = "Systems online. How may I assist you?", fromUser = false, local = true)),
     val busy: Boolean = false,
     val error: String? = null,
     val conversationId: String? = null,
-    val historyLoaded: Boolean = false
+    val historyLoaded: Boolean = false,
+    val serverUrl: String = "",
+    val token: String = ""
 )
 
 class JarvisViewModel(
@@ -31,7 +33,10 @@ class JarvisViewModel(
         viewModelScope.launch {
             val saved = history.loadMessages()
             val id = history.loadConversationId()
+            val (url, token) = history.loadSettings()
             _state.value = _state.value.copy(
+                serverUrl = url,
+                token = token,
                 messages = if (saved.isEmpty()) _state.value.messages else saved,
                 conversationId = id,
                 historyLoaded = true
@@ -42,15 +47,17 @@ class JarvisViewModel(
     fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || _state.value.busy || !_state.value.historyLoaded) return
-        val messages = _state.value.messages + ChatMessage(text = clean, fromUser = true)
+        val earlier = _state.value.messages
+        val messages = earlier + ChatMessage(text = clean, fromUser = true)
         _state.value = _state.value.copy(messages = messages, busy = true, error = null)
         persist(messages, _state.value.conversationId)
 
         viewModelScope.launch {
             try {
-                // Backend is deliberately unconfigured unless the user later enables it.
                 val currentId = _state.value.conversationId ?: UUID.randomUUID().toString()
-                val result = repository.send(clean, currentId)
+                val result = repository.send(
+                    clean, currentId, earlier, _state.value.serverUrl, _state.value.token
+                )
                 val updated = _state.value.messages + ChatMessage(text = result.reply, fromUser = false)
                 _state.value = _state.value.copy(
                     messages = updated,
@@ -69,15 +76,22 @@ class JarvisViewModel(
     }
 
     fun addSystemMessage(text: String) {
-        val updated = _state.value.messages + ChatMessage(text = text, fromUser = false)
+        val updated = _state.value.messages + ChatMessage(text = text, fromUser = false, local = true)
         _state.value = _state.value.copy(messages = updated)
         persist(updated, _state.value.conversationId)
+    }
+
+    fun saveSettings(url: String, token: String) {
+        _state.value = _state.value.copy(serverUrl = url.trim(), token = token.trim(), error = null)
+        viewModelScope.launch { history.saveSettings(url.trim(), token.trim()) }
     }
 
     fun clearLocalHistory() {
         viewModelScope.launch {
             history.clear()
-            _state.value = JarvisUiState(historyLoaded = true)
+            _state.value = JarvisUiState(
+                historyLoaded = true, serverUrl = _state.value.serverUrl, token = _state.value.token
+            )
         }
     }
 

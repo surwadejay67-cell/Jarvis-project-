@@ -1,5 +1,6 @@
 package com.example.jarvis.data
 
+import com.example.jarvis.ui.ChatMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -7,6 +8,7 @@ import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -20,14 +22,18 @@ class ChatRepository {
         .writeTimeout(AppConfig.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
-    suspend fun send(message: String, conversationId: String?): ChatReply =
+    suspend fun send(
+        message: String,
+        conversationId: String?,
+        history: List<ChatMessage>,
+        serverUrl: String,
+        token: String
+    ): ChatReply =
         withContext(Dispatchers.IO) {
             require(message.isNotBlank()) { "Message cannot be empty." }
-            val baseUrl = AppConfig.BACKEND_BASE_URL.trim().trimEnd('/')
+            val baseUrl = serverUrl.trim().trimEnd('/')
             if (baseUrl.isBlank()) {
-                throw IllegalStateException(
-                    "AI connection is disabled. Backend credentials and deployment were not enabled. Your conversation remains saved on this device."
-                )
+                throw IllegalStateException("Tap the settings icon and enter your server address and password.")
             }
             val parsed = baseUrl.toHttpUrlOrNull()
                 ?: throw IllegalStateException("The configured JARVIS backend URL is invalid.")
@@ -37,18 +43,26 @@ class ChatRepository {
 
             val payload = JSONObject().put("message", message)
             if (!conversationId.isNullOrBlank()) payload.put("conversation_id", conversationId)
+            val turns = JSONArray()
+            history.filter { !it.local }.takeLast(AppConfig.MAX_HISTORY).forEach {
+                turns.put(JSONObject()
+                    .put("role", if (it.fromUser) "user" else "assistant")
+                    .put("content", it.text.take(12000)))
+            }
+            payload.put("history", turns)
             val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val request = Request.Builder()
                 .url(baseUrl + AppConfig.CHAT_PATH)
                 .post(body)
                 .header("Accept", "application/json")
+                .header("Authorization", "Bearer ${token.trim()}")
                 .build()
 
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         val safeMessage = when (response.code) {
-                            401, 403 -> "Backend authentication failed. Check its private client configuration."
+                            401, 403 -> "Wrong password. Check it in settings."
                             429 -> "JARVIS is receiving too many requests. Please wait and retry."
                             in 500..599 -> "The JARVIS backend or AI provider is temporarily unavailable."
                             else -> "JARVIS backend request failed (HTTP ${response.code})."

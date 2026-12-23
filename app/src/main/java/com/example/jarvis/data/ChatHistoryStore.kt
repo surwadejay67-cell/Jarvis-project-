@@ -16,6 +16,9 @@ class ChatHistoryStore(private val context: Context) {
     private val historyKey = stringPreferencesKey("chat_history_v1")
     private val conversationKey = stringPreferencesKey("conversation_id_v1")
 
+    private val urlKey = stringPreferencesKey("server_url")
+    private val tokenKey = stringPreferencesKey("server_token")
+
     suspend fun loadMessages(): List<ChatMessage> {
         val raw = context.jarvisDataStore.data.first()[historyKey] ?: return emptyList()
         return runCatching {
@@ -26,7 +29,8 @@ class ChatHistoryStore(private val context: Context) {
                 if (text.isBlank()) null else ChatMessage(
                     id = item.optLong("id", System.nanoTime() + index),
                     text = text,
-                    fromUser = item.optBoolean("from_user")
+                    fromUser = item.optBoolean("from_user"),
+                    local = item.optBoolean("local")
                 )
             }
         }.getOrDefault(emptyList())
@@ -39,7 +43,8 @@ class ChatHistoryStore(private val context: Context) {
             array.put(JSONObject()
                 .put("id", message.id)
                 .put("text", message.text)
-                .put("from_user", message.fromUser))
+                .put("from_user", message.fromUser)
+                .put("local", message.local))
         }
         context.jarvisDataStore.edit { it[historyKey] = array.toString() }
     }
@@ -50,6 +55,15 @@ class ChatHistoryStore(private val context: Context) {
         context.jarvisDataStore.edit {
             if (id.isNullOrBlank()) it.remove(conversationKey) else it[conversationKey] = id
         }
+    }
+
+    suspend fun loadSettings(): Pair<String, String> {
+        val prefs = context.jarvisDataStore.data.first()
+        return (prefs[urlKey] ?: "") to (prefs[tokenKey] ?: "")
+    }
+
+    suspend fun saveSettings(url: String, token: String) {
+        context.jarvisDataStore.edit { it[urlKey] = url; it[tokenKey] = token }
     }
 
     suspend fun clear() {

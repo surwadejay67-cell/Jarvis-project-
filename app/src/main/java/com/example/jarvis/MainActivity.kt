@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -76,7 +78,16 @@ class MainActivity : ComponentActivity() {
                 listening = false
             }
 
+            var showSettings by remember { mutableStateOf(false) }
+            if (showSettings) SettingsDialog(
+                url = state.serverUrl,
+                token = state.token,
+                onDismiss = { showSettings = false },
+                onSave = { url, token -> vm.saveSettings(url, token); showSettings = false }
+            )
+
             JarvisScreen(
+                onSettings = { showSettings = true },
                 messages = state.messages,
                 busy = state.busy,
                 ready = state.historyLoaded,
@@ -167,6 +178,7 @@ private fun JarvisScreen(
     onInputChange: (String) -> Unit,
     listening: Boolean,
     onSend: () -> Unit,
+    onSettings: () -> Unit,
     onMic: () -> Unit
 ) {
     MaterialTheme(colorScheme = darkColorScheme(
@@ -180,10 +192,11 @@ private fun JarvisScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("J.A.R.V.I.S", color = Cyan, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("PERSONAL AI SYSTEM  •  LOCAL MODE", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-                    Text("AI BACKEND DISABLED • HISTORY STORED ON DEVICE", color = Color(0xFFFFC66D), fontSize = 8.sp, letterSpacing = 1.sp)
+                    Text("PERSONAL AI SYSTEM", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
                 }
-                Text("●", color = Color(0xFFFFC66D), fontSize = 18.sp)
+                IconButton(onClick = onSettings, enabled = ready) {
+                    Icon(Icons.Default.Settings, contentDescription = "Server settings", tint = Cyan)
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -226,7 +239,7 @@ private fun JarvisScreen(
                     Icon(Icons.Default.Send, contentDescription = "Send", tint = Cyan)
                 }
             }
-            Text(if (ready) "VOICE + TEXT  |  AI CONNECTION NOT CONFIGURED" else "RESTORING LOCAL MEMORY…", color = Muted,
+            Text(if (ready) "VOICE + TEXT" else "RESTORING LOCAL MEMORY…", color = Muted,
                 fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
@@ -283,5 +296,32 @@ private fun ChatBubble(text: String, fromUser: Boolean) {
             Spacer(Modifier.height(4.dp))
             Text(text, color = Color.White, fontSize = 14.sp)
         }
+    }
+}
+
+@Composable
+private fun SettingsDialog(
+    url: String,
+    token: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var newUrl by remember { mutableStateOf(url) }
+    var newToken by remember { mutableStateOf(token) }
+    MaterialTheme(colorScheme = darkColorScheme(surface = Panel, primary = Cyan)) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Server settings") },
+            text = {
+                Column {
+                    OutlinedTextField(newUrl, { newUrl = it }, label = { Text("Server address (https://…)") }, singleLine = true)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(newToken, { newToken = it }, label = { Text("Password") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = { TextButton(onClick = { onSave(newUrl, newToken) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        )
     }
 }
